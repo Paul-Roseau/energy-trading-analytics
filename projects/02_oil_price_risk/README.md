@@ -138,3 +138,10 @@ Outputs:
 
 * `figures/`: charts
 * [`results.md`](results.md): all tables at full precision
+
+Tests cover the GBM and OU calibrations on simulated data, the EWMA volatility, the historical VaR window, the Kupiec and Christoffersen tests (expected, excess and clustered exceedances) and the Brent sample:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest projects/02_oil_price_risk
+```
