@@ -109,6 +109,13 @@ python projects/03_storage_arbitrage/storage_calculator.py --config my_case.json
 
 Set `charge_full_capacity` to `true` when the whole tank is rented.
 
+Tests cover the example case, the sell-now P&L, the carry cost and the extension spread, the neutral financing rate and the tank constraints:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest projects/03_storage_arbitrage
+```
+
 ---
 
 ## Assumptions & Limitations
