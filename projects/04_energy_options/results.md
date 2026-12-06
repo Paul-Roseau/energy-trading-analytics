@@ -1,0 +1,19 @@
+# Energy options: results
+
+European options on a Brent futures contract, Black-76. Example case: futures at 70.00 USD/bbl, 3 months to expiry, volatility 30%, rate 4%.
+
+## Prices and greeks (desk units)
+
+| Strike | Call | Put | Call delta | Put delta | Gamma | Vega (per vol point) | Call theta (per day) | Put theta (per day) |
+|---|---|---|---|---|---|---|---|---|
+| 60 | 10.660 | 0.759 | 0.856 | -0.134 | 0.0205 | 0.075 | -0.0112 | -0.0123 |
+| 65 | 6.947 | 1.997 | 0.708 | -0.282 | 0.0320 | 0.118 | -0.0186 | -0.0191 |
+| 70 | 4.143 | 4.143 | 0.525 | -0.465 | 0.0375 | 0.138 | -0.0222 | -0.0222 |
+| 75 | 2.261 | 7.211 | 0.347 | -0.643 | 0.0349 | 0.128 | -0.0209 | -0.0203 |
+| 80 | 1.134 | 11.035 | 0.205 | -0.785 | 0.0270 | 0.099 | -0.0162 | -0.0151 |
+
+Prices in USD/bbl; delta and gamma per USD/bbl move of the futures price. Gamma and vega are the same for the call and the put.
+
+Put-call parity, C - P = e^(-rT) (F - K): largest gap 1.1e-14 USD/bbl.
+
+![Call value and delta](figures/call_value_delta.png)
