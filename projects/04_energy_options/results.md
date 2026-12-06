@@ -17,3 +17,9 @@ Prices in USD/bbl; delta and gamma per USD/bbl move of the futures price. Gamma 
 Put-call parity, C - P = e^(-rT) (F - K): largest gap 1.1e-14 USD/bbl.
 
 ![Call value and delta](figures/call_value_delta.png)
+
+## Implied volatility
+
+Black-76 prices of 242 options (strikes 50 to 90 USD/bbl, maturities 1 month to 2 years, volatilities 15%, 30% and 60%, calls and puts with a time value of at least 0.01 USD/bbl) inverted back to volatility: largest error 3.3e-09 vol points. Newton converged in 242 cases out of 242, in 5.0 iterations on average (9 at most); the bisection fallback was not needed on this grid.
+
+Example: a 75 call quoted 2.261 USD/bbl implies a volatility of 30.00%.

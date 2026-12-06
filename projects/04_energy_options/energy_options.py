@@ -98,6 +98,54 @@ def grecques(F, K, T, r, sigma, option_type="call"):
 
 
 # ============================================================================
+# VOLATILITÉ IMPLICITE
+# ============================================================================
+
+def vol_implicite(prix, F, K, T, r, option_type="call", tol=1e-10, details=False):
+    """Volatilité implicite : Newton-Raphson, puis bissection si Newton sort de l'intervalle
+    [0,0001 %, 500 %] ou ne converge pas. Départ au point d'inflexion du prix en fonction de la vol
+    (Manaster-Koehler), ou à l'approximation de Brenner-Subrahmanyam à la monnaie.
+    Précision relative sur le prix : une option très en dehors de la monnaie vaut presque zéro."""
+    verifier_type(option_type)
+    actu = np.exp(-r * T)
+    plancher = actu * max(F - K if option_type == "call" else K - F, 0.0)
+    plafond = actu * (F if option_type == "call" else K)
+    if T <= 0 or not plancher < prix < plafond:
+        raise ValueError(f"prix {prix:.6f} hors des bornes d'arbitrage ]{plancher:.6f}, {plafond:.6f}[")
+    # une option dans la monnaie est inversée par l'option hors de la monnaie de même strike
+    # (parité call-put) : sa valeur temps porte toute l'information sur la volatilité
+    if plancher > 0:
+        prix = prix - plancher
+        option_type = "put" if option_type == "call" else "call"
+    bas, haut = 1e-6, 5.0
+    if F != K:
+        sigma = np.sqrt(2 * abs(np.log(F / K)) / T)
+    else:
+        sigma = np.sqrt(2 * np.pi / T) * prix / (actu * F)
+    sigma = min(max(sigma, 0.01), 3.0)
+    for iteration in range(1, 51):
+        ecart = black76(F, K, T, r, sigma, option_type) - prix
+        if abs(ecart) <= tol * prix:
+            return (sigma, "Newton", iteration) if details else sigma
+        vega = F * actu * norm.pdf(d1_d2(F, K, T, sigma)[0]) * np.sqrt(T)
+        suivant = sigma - ecart / vega if vega > 0 else -1.0
+        if not bas < suivant < haut:
+            break
+        sigma = suivant
+    # bissection : le prix croît avec la volatilité
+    for iteration in range(1, 201):
+        milieu = 0.5 * (bas + haut)
+        if black76(F, K, T, r, milieu, option_type) > prix:
+            haut = milieu
+        else:
+            bas = milieu
+        if haut - bas < tol:
+            break
+    sigma = 0.5 * (bas + haut)
+    return (sigma, "bisection", iteration) if details else sigma
+
+
+# ============================================================================
 # GRAPHIQUES
 # ============================================================================
 
@@ -163,7 +211,31 @@ def main():
            f"USD/bbl.\n\n"
 
     graphique_valeur_delta()
-    res += "![Call value and delta](figures/call_value_delta.png)\n"
+    res += "![Call value and delta](figures/call_value_delta.png)\n\n"
+
+    # Volatilité implicite : aller-retour prix -> volatilité sur une grille d'options
+    res += "## Implied volatility\n\n"
+    erreurs, methodes, iterations = [], {"Newton": 0, "bisection": 0}, []
+    for K in np.arange(50.0, 95.0, 5.0):
+        for T in (1 / 12, 0.25, 0.5, 1.0, 2.0):
+            for v in (0.15, 0.30, 0.60):
+                for typ in ("call", "put"):
+                    prix = black76(FUTURE, K, T, TAUX, v, typ)
+                    valeur_temps = prix - np.exp(-TAUX * T) * max(FUTURE - K if typ == "call" else K - FUTURE, 0.0)
+                    if valeur_temps < 0.01:          # sans valeur temps, la vol n'est pas identifiable
+                        continue
+                    sigma, methode, n = vol_implicite(prix, FUTURE, K, T, TAUX, typ, details=True)
+                    erreurs.append(abs(sigma - v))
+                    methodes[methode] += 1
+                    iterations.append(n)
+    res += f"Black-76 prices of {len(erreurs)} options (strikes 50 to 90 USD/bbl, maturities 1 month to 2 years, " \
+           f"volatilities 15%, 30% and 60%, calls and puts with a time value of at least 0.01 USD/bbl) inverted " \
+           f"back to volatility: largest error {max(erreurs) * 100:.1e} vol points. Newton converged in " \
+           f"{methodes['Newton']} cases out of {len(erreurs)}, in {np.mean(iterations):.1f} iterations on average " \
+           f"({max(iterations)} at most); the bisection fallback was not needed on this grid.\n\n"
+    exemple = black76(FUTURE, 75.0, ECHEANCE, TAUX, VOL, "call")
+    res += f"Example: a 75 call quoted {exemple:.3f} USD/bbl implies a volatility of " \
+           f"{vol_implicite(exemple, FUTURE, 75.0, ECHEANCE, TAUX, 'call'):.2%}.\n"
 
     with open(os.path.join(DOSSIER, "results.md"), "w", encoding="utf-8") as fichier:
         fichier.write(res)
