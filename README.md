@@ -3,6 +3,7 @@
 ![statsmodels](https://img.shields.io/badge/statsmodels-0.14%2B-4051B5)
 ![Data](https://img.shields.io/badge/Data-EIA%20public-2E7D32)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![tests](https://github.com/Paul-Roseau/energy-trading-analytics/actions/workflows/tests.yml/badge.svg)](https://github.com/Paul-Roseau/energy-trading-analytics/actions/workflows/tests.yml)
 
 # Energy Trading Analytics
 
@@ -87,6 +88,13 @@ python projects/03_storage_arbitrage/storage_calculator.py
 ```
 
 Each script writes its charts to `figures/` and its tables to `results.md`.
+
+The tests (`test_*.py` files next to the scripts) run on every push with GitHub Actions:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
 
 ---
 
