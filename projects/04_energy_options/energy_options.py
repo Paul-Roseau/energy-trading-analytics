@@ -4,6 +4,7 @@ from scipy.stats import norm
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 
 
 # ============================================================================
@@ -22,6 +23,21 @@ ECHEANCE = 0.25               # années
 VOL = 0.30                    # volatilité annuelle
 TAUX = 0.04                   # taux sans risque, composé en continu
 JOURS_PAR_AN = 365            # thêta par jour calendaire
+
+# Option asiatique (APO) : moyenne arithmétique des fixings quotidiens du future sur 3 mois
+NB_FIXINGS = 63               # jours de bourse
+NB_TRAJECTOIRES = 100_000
+GRAINE = 42
+
+# Option à barrière : cas d'exemple du script d'origine, call down-and-out sur un spot sans dividende
+SPOT_B = 100.0
+STRIKE_B = 100.0
+BARRIERE = 85.0
+TAUX_B = 0.05
+VOL_B = 0.20
+ECHEANCE_B = 1.0
+NB_DATES_B = 252              # surveillance quotidienne
+BETA_BGK = 0.5826             # -zeta(1/2) / racine(2 pi), Broadie, Glasserman et Kou (1997)
 
 # Couleurs des graphiques
 FOND = "#fcfcfb"
@@ -146,6 +162,83 @@ def vol_implicite(prix, F, K, T, r, option_type="call", tol=1e-10, details=False
 
 
 # ============================================================================
+# MONTE CARLO : OPTION ASIATIQUE (APO)
+# ============================================================================
+
+def trajectoires(S0, T, sigma, b, nb_pas, nb, rng):
+    """Trajectoires lognormales aux dates T/nb_pas, ..., T ; b = coût de portage (0 pour un future, r pour un spot)"""
+    dt = T / nb_pas
+    z = rng.standard_normal((nb, nb_pas))
+    return S0 * np.exp(np.cumsum((b - 0.5 * sigma ** 2) * dt + sigma * np.sqrt(dt) * z, axis=1))
+
+
+def call_geometrique(F, K, T, r, sigma, nb_fixings):
+    """Call sur la moyenne géométrique de fixings discrets d'un future : formule fermée, la moyenne étant lognormale"""
+    t = T * np.arange(1, nb_fixings + 1) / nb_fixings
+    moyenne = np.log(F) - 0.5 * sigma ** 2 * t.mean()
+    variance = sigma ** 2 * np.minimum.outer(t, t).sum() / nb_fixings ** 2
+    s = np.sqrt(variance)
+    d1 = (moyenne + variance - np.log(K)) / s
+    return np.exp(-r * T) * (np.exp(moyenne + 0.5 * variance) * norm.cdf(d1) - K * norm.cdf(d1 - s))
+
+
+def apo_monte_carlo(F, K, T, r, sigma, nb_fixings=NB_FIXINGS, nb=NB_TRAJECTOIRES, graine=GRAINE, lot=20_000):
+    """Call sur la moyenne arithmétique des fixings d'un future (APO) : Monte Carlo simple, puis avec la
+    moyenne géométrique des mêmes trajectoires comme variable de contrôle"""
+    rng = np.random.default_rng(graine)
+    actu = np.exp(-r * T)
+    arithmetique, geometrique = [], []
+    for debut in range(0, nb, lot):
+        chemins = trajectoires(F, T, sigma, 0.0, nb_fixings, min(lot, nb - debut), rng)
+        arithmetique.append(actu * np.maximum(chemins.mean(axis=1) - K, 0.0))
+        geometrique.append(actu * np.maximum(np.exp(np.log(chemins).mean(axis=1)) - K, 0.0))
+    y, x = np.concatenate(arithmetique), np.concatenate(geometrique)
+    exact = call_geometrique(F, K, T, r, sigma, nb_fixings)
+    beta = np.cov(y, x)[0, 1] / x.var(ddof=1)
+    z = y - beta * (x - exact)                    # même espérance que y, variance bien plus faible
+    racine_n = np.sqrt(len(y))
+    return {"mc": y.mean(), "se_mc": y.std(ddof=1) / racine_n, "cv": z.mean(), "se_cv": z.std(ddof=1) / racine_n,
+            "beta": beta, "geometrique": exact, "tirages": (y, z)}
+
+
+# ============================================================================
+# OPTION À BARRIÈRE
+# ============================================================================
+
+def call_down_and_out(S, K, B, T, r, sigma):
+    """Call down-and-out sur un spot sans dividende, barrière surveillée en continu et sous le strike
+    (Merton, 1973 ; Reiner et Rubinstein, 1991)"""
+    if B >= S:
+        return 0.0
+    if B > K:
+        raise ValueError("formule écrite pour une barrière sous le strike")
+    s = sigma * np.sqrt(T)
+    lam = (r + 0.5 * sigma ** 2) / sigma ** 2
+    y = np.log(B ** 2 / (S * K)) / s + lam * s
+    down_and_in = (S * (B / S) ** (2 * lam) * norm.cdf(y)
+                   - K * np.exp(-r * T) * (B / S) ** (2 * lam - 2) * norm.cdf(y - s))
+    return black76(S * np.exp(r * T), K, T, r, sigma, "call") - down_and_in
+
+
+def call_down_and_out_discret(S, K, B, T, r, sigma, nb_dates):
+    """Barrière surveillée à nb_dates dates : formule continue avec la barrière éloignée d'un facteur
+    exp(-0,5826 sigma racine(dt)) (Broadie, Glasserman et Kou, 1997)"""
+    return call_down_and_out(S, K, B * np.exp(-BETA_BGK * sigma * np.sqrt(T / nb_dates)), T, r, sigma)
+
+
+def barriere_monte_carlo(S, K, B, T, r, sigma, nb_dates=NB_DATES_B, nb=NB_TRAJECTOIRES, graine=GRAINE, lot=20_000):
+    """Call down-and-out surveillé à nb_dates dates, simulé comme dans le script d'origine, avec erreur standard"""
+    rng = np.random.default_rng(graine)
+    gains = []
+    for debut in range(0, nb, lot):
+        chemins = trajectoires(S, T, sigma, r, nb_dates, min(lot, nb - debut), rng)
+        vivant = chemins.min(axis=1) > B
+        gains.append(np.exp(-r * T) * np.where(vivant, np.maximum(chemins[:, -1] - K, 0.0), 0.0))
+    g = np.concatenate(gains)
+    return g.mean(), g.std(ddof=1) / np.sqrt(len(g))
+
+
+# ============================================================================
 # GRAPHIQUES
 # ============================================================================
 
@@ -168,6 +261,30 @@ def graphique_valeur_delta():
     haut.set_title(f"Black-76 call struck at 70 USD/bbl, volatility {VOL:.0%}")
     haut.legend(loc="upper left")
     fig.savefig(os.path.join(FIG_DIR, "call_value_delta.png"), bbox_inches="tight")
+    plt.close(fig)
+
+
+def graphique_convergence(tirages, prix):
+    """Prix de l'APO selon le nombre de trajectoires, avec l'intervalle à 95 %"""
+    n = np.arange(1, len(tirages[0]) + 1)
+    fig, ax = plt.subplots(figsize=(9, 4.4))
+    for serie, nom, couleur in [(tirages[0], "Plain Monte Carlo", BLEU),
+                                (tirages[1], "Geometric control variate", ORANGE)]:
+        moyenne = np.cumsum(serie) / n
+        variance = (np.cumsum(serie ** 2) - n * moyenne ** 2) / np.maximum(n - 1, 1)
+        demi = 1.96 * np.sqrt(np.maximum(variance, 0.0) / n)
+        visible = n >= 500
+        ax.plot(n[visible], moyenne[visible], color=couleur, lw=1.6, label=nom)
+        ax.fill_between(n[visible], (moyenne - demi)[visible], (moyenne + demi)[visible],
+                        color=couleur, alpha=0.15, lw=0)
+    ax.axhline(prix, color=GRIS, lw=0.8, ls=":")
+    ax.set_xscale("log")
+    ax.xaxis.set_major_formatter(mticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    ax.set_xlabel("Number of paths")
+    ax.set_ylabel("APO price (USD/bbl)")
+    ax.set_title("Average price call on Brent futures: Monte Carlo estimate and 95% interval")
+    ax.legend(loc="upper right")
+    fig.savefig(os.path.join(FIG_DIR, "apo_convergence.png"), bbox_inches="tight")
     plt.close(fig)
 
 
@@ -236,6 +353,46 @@ def main():
     exemple = black76(FUTURE, 75.0, ECHEANCE, TAUX, VOL, "call")
     res += f"Example: a 75 call quoted {exemple:.3f} USD/bbl implies a volatility of " \
            f"{vol_implicite(exemple, FUTURE, 75.0, ECHEANCE, TAUX, 'call'):.2%}.\n"
+
+    # Option asiatique : APO sur le future, moyenne des fixings quotidiens sur 3 mois
+    res += "\n## Average price option (APO)\n\n"
+    apo = apo_monte_carlo(FUTURE, FUTURE, ECHEANCE, TAUX, VOL)
+    europeen = black76(FUTURE, FUTURE, ECHEANCE, TAUX, VOL, "call")
+    res += f"Call on the arithmetic average of {NB_FIXINGS} daily futures fixings over {ECHEANCE * 12:.0f} months, " \
+           f"strike {FUTURE:.0f} USD/bbl, volatility {VOL:.0%}, {NB_TRAJECTOIRES:,} paths.\n\n"
+    lignes = [["Plain Monte Carlo", f"{apo['mc']:.4f}", f"{apo['se_mc']:.4f}",
+               f"[{apo['mc'] - 1.96 * apo['se_mc']:.4f}, {apo['mc'] + 1.96 * apo['se_mc']:.4f}]"],
+              ["Geometric control variate", f"{apo['cv']:.4f}", f"{apo['se_cv']:.4f}",
+               f"[{apo['cv'] - 1.96 * apo['se_cv']:.4f}, {apo['cv'] + 1.96 * apo['se_cv']:.4f}]"],
+              ["Geometric average call (closed form)", f"{apo['geometrique']:.4f}", "", ""],
+              ["European call (Black-76)", f"{europeen:.4f}", "", ""]]
+    res += tableau(["Method", "Price (USD/bbl)", "Standard error", "95% interval"], lignes)
+    res += f"\nThe control variate (beta {apo['beta']:.3f}) divides the standard error by " \
+           f"{apo['se_mc'] / apo['se_cv']:.0f}, the same precision as {(apo['se_mc'] / apo['se_cv']) ** 2:,.0f} " \
+           f"times more paths. Averaging lowers the effective volatility: the APO costs " \
+           f"{1 - apo['cv'] / europeen:.0%} less than the European call.\n\n"
+    graphique_convergence(apo["tirages"], apo["cv"])
+    res += "![APO convergence](figures/apo_convergence.png)\n\n"
+
+    # Option à barrière : call down-and-out du script d'origine
+    res += "## Barrier option\n\n"
+    mc, se = barriere_monte_carlo(SPOT_B, STRIKE_B, BARRIERE, ECHEANCE_B, TAUX_B, VOL_B)
+    continu = call_down_and_out(SPOT_B, STRIKE_B, BARRIERE, ECHEANCE_B, TAUX_B, VOL_B)
+    bgk = call_down_and_out_discret(SPOT_B, STRIKE_B, BARRIERE, ECHEANCE_B, TAUX_B, VOL_B, NB_DATES_B)
+    sans_barriere = black76(SPOT_B * np.exp(TAUX_B * ECHEANCE_B), STRIKE_B, ECHEANCE_B, TAUX_B, VOL_B, "call")
+    decalee = BARRIERE * np.exp(-BETA_BGK * VOL_B * np.sqrt(ECHEANCE_B / NB_DATES_B))
+    res += f"Down-and-out call of the original script: spot {SPOT_B:.0f}, strike {STRIKE_B:.0f}, barrier " \
+           f"{BARRIERE:.0f}, rate {TAUX_B:.0%}, volatility {VOL_B:.0%}, {ECHEANCE_B:.0f} year, barrier checked " \
+           f"at each of the {NB_DATES_B} daily closes.\n\n"
+    lignes = [[f"Monte Carlo, daily monitoring ({NB_TRAJECTOIRES:,} paths)", f"{mc:.4f}", f"{se:.4f}"],
+              ["Closed form, continuous monitoring", f"{continu:.4f}", ""],
+              ["Closed form, Broadie-Glasserman-Kou correction", f"{bgk:.4f}", ""],
+              ["European call, no barrier", f"{sans_barriere:.4f}", ""]]
+    res += tableau(["Method", "Price", "Standard error"], lignes)
+    res += f"\nChecked continuously, the barrier knocks the option out more often than at daily closes, so the " \
+           f"continuous formula ({continu:.3f}) understates the daily-monitored price ({mc:.3f} by Monte Carlo). " \
+           f"Moving the barrier to {decalee:.2f} instead of {BARRIERE:.0f} gives {bgk:.3f}, within " \
+           f"{abs(bgk - mc) / se:.1f} standard error of the Monte Carlo price, with no simulation.\n"
 
     with open(os.path.join(DOSSIER, "results.md"), "w", encoding="utf-8") as fichier:
         fichier.write(res)
