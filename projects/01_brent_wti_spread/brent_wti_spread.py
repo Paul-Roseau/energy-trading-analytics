@@ -1,3 +1,4 @@
+import argparse
 import os
 import numpy as np
 import pandas as pd
@@ -83,13 +84,13 @@ def charger_prix(nom):
     return df.set_index("Date")["Price"].rename(nom).sort_index()
 
 
-def charger_brent_wti():
+def charger_brent_wti(debut=DEBUT, fin=FIN):
     """Brent et WTI alignés sur les DATES (et pas ligne à ligne)"""
     # Les deux séries n'ont pas le même calendrier de jours fériés :
     # coller deux téléchargements côte à côte décale une série par rapport à l'autre
     prix = pd.concat([charger_prix("brent"), charger_prix("wti")], axis=1, join="inner").dropna()
     prix = prix.drop(index=pd.to_datetime([JOUR_EXCLU]), errors="ignore")
-    return prix.loc[DEBUT:FIN]
+    return prix.loc[debut:fin]
 
 
 # ============================================================================
@@ -324,7 +325,7 @@ def axe_dates(ax):
     ax.margins(x=0.01)
 
 
-def graphique_prix(prix, spread):
+def graphique_prix(prix, spread, dossier=FIG_DIR):
     fig, (haut, bas) = plt.subplots(2, 1, figsize=(10, 6.4), sharex=True,
                                     gridspec_kw={"height_ratios": [1.1, 1], "hspace": 0.3})
     haut.plot(prix.index, prix["brent"], color=BLEU, lw=1.3, label="Brent (Europe, FOB)")
@@ -346,11 +347,11 @@ def graphique_prix(prix, spread):
     etiquette(bas, spread.index[-1], moyenne_252.iloc[-1], "252-day mean", dy=-8)
     axe_dates(bas)
     source(bas, "Source: U.S. EIA daily spot prices (public domain). 20 Apr 2020 excluded.")
-    fig.savefig(os.path.join(FIG_DIR, "prices_and_spread.png"), bbox_inches="tight", pad_inches=0.2)
+    fig.savefig(os.path.join(dossier, "prices_and_spread.png"), bbox_inches="tight", pad_inches=0.2)
     plt.close(fig)
 
 
-def graphique_backtest(jours, jours_meme_cloture, sharpe, sharpe_meme_cloture):
+def graphique_backtest(jours, jours_meme_cloture, sharpe, sharpe_meme_cloture, dossier=FIG_DIR):
     d = jours.dropna(subset=["z"])
     fig, (haut, bas) = plt.subplots(2, 1, figsize=(10, 6.4), sharex=True,
                                     gridspec_kw={"height_ratios": [1, 1.1], "hspace": 0.3})
@@ -375,11 +376,11 @@ def graphique_backtest(jours, jours_meme_cloture, sharpe, sharpe_meme_cloture):
     bas.legend(loc="upper left")
     axe_dates(bas)
     source(bas, "Enter at |z| >= 2, exit when z crosses 0, 0.02 USD/bbl per position change.")
-    fig.savefig(os.path.join(FIG_DIR, "backtest.png"), bbox_inches="tight", pad_inches=0.2)
+    fig.savefig(os.path.join(dossier, "backtest.png"), bbox_inches="tight", pad_inches=0.2)
     plt.close(fig)
 
 
-def graphique_sensibilite(grilles):
+def graphique_sensibilite(grilles, dossier=FIG_DIR):
     vmax = max(g.to_numpy().max() for g in grilles.values())
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharey=True)
     for ax, decalage, titre in ((axes[0], 1, "next-close execution"),
@@ -399,11 +400,11 @@ def graphique_sensibilite(grilles):
         ax.spines["bottom"].set_visible(False)
         ax.tick_params(length=0)
     axes[0].set_ylabel("z-score window")
-    fig.savefig(os.path.join(FIG_DIR, "sensitivity.png"), bbox_inches="tight", pad_inches=0.2)
+    fig.savefig(os.path.join(dossier, "sensitivity.png"), bbox_inches="tight", pad_inches=0.2)
     plt.close(fig)
 
 
-def graphique_options(s0, ecart_rw, moyenne_ou, ecart_ou, theta, strategies, x):
+def graphique_options(s0, ecart_rw, moyenne_ou, ecart_ou, theta, strategies, x, dossier=FIG_DIR):
     fig, (gauche, droite) = plt.subplots(1, 2, figsize=(10.5, 4.2), gridspec_kw={"wspace": 0.25})
     grille = np.linspace(-6, 16, 600)
     gauche.plot(grille, norm.pdf(grille, s0, ecart_rw), color=BLEU, lw=1.6, label="Random walk")
@@ -429,7 +430,7 @@ def graphique_options(s0, ecart_rw, moyenne_ou, ecart_ou, theta, strategies, x):
     droite.set_title("P&L at expiry, USD/bbl (random-walk premiums)")
     droite.set_xlabel("Spread at expiry, USD/bbl")
     droite.legend(loc="upper center", bbox_to_anchor=(0.42, 1.0))
-    fig.savefig(os.path.join(FIG_DIR, "options.png"), bbox_inches="tight", pad_inches=0.2)
+    fig.savefig(os.path.join(dossier, "options.png"), bbox_inches="tight", pad_inches=0.2)
     plt.close(fig)
 
 
@@ -453,14 +454,34 @@ def f(x, nd=2):
 # MAIN
 # ============================================================================
 
-def main():
-    os.makedirs(FIG_DIR, exist_ok=True)
-    prix = charger_brent_wti()
-    spread = (prix["brent"] - prix["wti"]).rename("spread")
-    print(f"{len(spread)} dates communes entre {DEBUT} et {FIN}")
+def lire_options(arguments=None):
+    """Paramètres en ligne de commande ; sans option, l'étude publiée est refaite à l'identique"""
+    ap = argparse.ArgumentParser(description="Brent-WTI spread: statistics, OU calibration, z-score backtest "
+                                             "and spread options")
+    ap.add_argument("--start", default=DEBUT, help=f"première date (défaut {DEBUT})")
+    ap.add_argument("--end", default=FIN, help=f"dernière date (défaut {FIN})")
+    ap.add_argument("--window", type=int, default=FENETRE, help=f"fenêtre du z-score en jours (défaut {FENETRE})")
+    ap.add_argument("--entry", type=float, default=SEUIL_ENTREE, help=f"z d'entrée (défaut {SEUIL_ENTREE})")
+    ap.add_argument("--exit", type=float, default=SEUIL_SORTIE, help=f"z de sortie (défaut {SEUIL_SORTIE})")
+    ap.add_argument("--cost", type=float, default=COUT, help=f"USD/bbl par changement de position (défaut {COUT})")
+    ap.add_argument("--size", type=int, default=TAILLE, help=f"barils de spread (défaut {TAILLE})")
+    ap.add_argument("--out", default=DOSSIER, help="dossier de results.md et figures/ (défaut : ce dossier)")
+    ap.add_argument("--no-figures", action="store_true", help="sans les graphiques")
+    return ap.parse_args(arguments)
 
-    res = f"# Brent-WTI spread: results\n\nEIA daily spot prices, {DEBUT} to {FIN}, " \
-          f"{len(spread):,} common dates (20 Apr 2020 removed: negative WTI spot print).\n\n"
+
+def main(arguments=None):
+    opt = lire_options(arguments)
+    fig_dir = os.path.join(opt.out, "figures")
+    os.makedirs(opt.out, exist_ok=True)
+    prix = charger_brent_wti(opt.start, opt.end)
+    spread = (prix["brent"] - prix["wti"]).rename("spread")
+    print(f"{len(spread)} dates communes entre {opt.start} et {opt.end}")
+
+    exclu = pd.Timestamp(opt.start) <= pd.Timestamp(JOUR_EXCLU) <= pd.Timestamp(opt.end)
+    res = f"# Brent-WTI spread: results\n\nEIA daily spot prices, {opt.start} to {opt.end}, " \
+          f"{len(spread):,} common dates" \
+          f"{' (20 Apr 2020 removed: negative WTI spot print)' if exclu else ''}.\n\n"
 
     # 1. Statistiques descriptives
     niveau = stats_descriptives(spread)
@@ -486,6 +507,8 @@ def main():
                f(ou["half_life"], 1), f(ou["theta"]), f(ou["sigma"], 3)]]
     for nom, (a, b) in REGIMES.items():
         sous = spread.loc[a:b]
+        if len(sous) < 100:                     # régime hors de la période choisie
+            continue
         ou_r = calibrer_ou(sous)
         lignes.append([nom, len(sous), f(sous.mean()), f(sous.std()), f(ou_r["kappa"], 4),
                        f(ou_r["half_life"], 1), f(ou_r["theta"]), f(ou_r["sigma"], 3)])
@@ -495,11 +518,12 @@ def main():
     print(f"Demi-vie OU : {ou['half_life']:.1f} jours (échantillon complet)")
 
     # 4. Backtest : exécution à la clôture suivante vs à la clôture du signal
-    jours, trades, resume = backtest(spread)
-    jours_mc, trades_mc, resume_mc = backtest(spread, decalage=0)
-    res += "\n## Z-score backtest (1,000 bbl of spread)\n\n"
-    res += f"Rule: {FENETRE}-day z-score, enter at +/-{SEUIL_ENTREE}, exit at {SEUIL_SORTIE}, " \
-           f"cost {COUT} USD/bbl per position change.\n\n"
+    regle = dict(fenetre=opt.window, seuil_entree=opt.entry, seuil_sortie=opt.exit, cout=opt.cost, taille=opt.size)
+    jours, trades, resume = backtest(spread, **regle)
+    jours_mc, trades_mc, resume_mc = backtest(spread, decalage=0, **regle)
+    res += f"\n## Z-score backtest ({opt.size:,} bbl of spread)\n\n"
+    res += f"Rule: {opt.window}-day z-score, enter at +/-{opt.entry}, exit at {opt.exit}, " \
+           f"cost {opt.cost} USD/bbl per position change.\n\n"
     indicateurs = [("sharpe", "Sharpe ratio", 2), ("annual_pnl_usd", "P&L per year (USD)", 0),
                    ("max_drawdown_usd", "Max drawdown (USD)", 0), ("n_trades", "Trades", 0),
                    ("hit_rate", "Hit rate", 2), ("avg_holding_days", "Avg holding (days)", 1),
@@ -514,7 +538,8 @@ def main():
         g = pd.DataFrame(index=GRILLE_FENETRES, columns=GRILLE_SEUILS, dtype=float)
         for w in GRILLE_FENETRES:
             for e in GRILLE_SEUILS:
-                g.loc[w, e] = backtest(spread, fenetre=w, seuil_entree=e, decalage=decalage)[2]["sharpe"]
+                g.loc[w, e] = backtest(spread, fenetre=w, seuil_entree=e, seuil_sortie=opt.exit, decalage=decalage,
+                                       cout=opt.cost, taille=opt.size)[2]["sharpe"]
         grilles[decalage] = g
     res += "\n### Sharpe ratio sensitivity, next-close execution (rows: window, columns: entry z)\n\n"
     res += tableau(["Window"] + [str(e) for e in GRILLE_SEUILS],
@@ -527,7 +552,8 @@ def main():
     s0 = spread.iloc[-1]
     T = JOURS_OPTION / 252
     vol_normale = spread.diff().iloc[-FENETRE_VOL:].std() * np.sqrt(252)   # USD/bbl/racine(an)
-    ou_actuel = calibrer_ou(spread.loc[DATE_MIDLAND:])                       # régime actuel
+    debut_ou = DATE_MIDLAND if len(spread.loc[DATE_MIDLAND:]) >= 100 else f"{spread.index[0]:%Y-%m-%d}"
+    ou_actuel = calibrer_ou(spread.loc[debut_ou:])                           # régime actuel
     moyenne_ou, ecart_ou = moments_ou(ou_actuel, s0, JOURS_OPTION)
     vol_ou = ecart_ou / np.sqrt(T)            # dispersion à 1 mois d'un spread qui revient à la moyenne
     rendements = np.log(prix).diff().iloc[-FENETRE_VOL:]
@@ -545,9 +571,9 @@ def main():
         return prix_kirk(f_brent, f_wti, k, T, vol_brent, vol_wti, rho, TAUX, type_option)
 
     res += f"\n## Options on the spread, {JOURS_OPTION} trading days to expiry\n\n"
-    res += f"Spread on {FIN}: {f(s0)} USD/bbl. Normal volatility ({FENETRE_VOL}-day realised): " \
+    res += f"Spread on {spread.index[-1]:%Y-%m-%d}: {f(s0)} USD/bbl. Normal volatility ({FENETRE_VOL}-day realised): " \
            f"{f(vol_normale)} USD/bbl/sqrt(yr). Brent vol {f(vol_brent * 100, 1)}%, WTI vol " \
-           f"{f(vol_wti * 100, 1)}%, correlation {f(rho, 3)}. OU since {DATE_MIDLAND}: half-life " \
+           f"{f(vol_wti * 100, 1)}%, correlation {f(rho, 3)}. OU since {debut_ou}: half-life " \
            f"{f(ou_actuel['half_life'], 1)} days, theta {f(ou_actuel['theta'])}; expected spread at " \
            f"expiry {f(moyenne_ou)} (sd {f(ecart_ou)}) versus a random-walk sd of " \
            f"{f(vol_normale * np.sqrt(T))}, i.e. an OU-consistent normal vol of {f(vol_ou)} instead " \
@@ -580,15 +606,18 @@ def main():
                     "Max profit", "Max loss"], lignes)
 
     # 6. Graphiques
-    graphique_prix(prix, spread)
-    graphique_backtest(jours, jours_mc, resume["sharpe"], resume_mc["sharpe"])
-    graphique_sensibilite(grilles)
-    graphique_options(s0, vol_normale * np.sqrt(T), moyenne_ou, ecart_ou, ou_actuel["theta"],
-                      strategies, x)
+    if not opt.no_figures:
+        os.makedirs(fig_dir, exist_ok=True)
+        graphique_prix(prix, spread, fig_dir)
+        graphique_backtest(jours, jours_mc, resume["sharpe"], resume_mc["sharpe"], fig_dir)
+        graphique_sensibilite(grilles, fig_dir)
+        graphique_options(s0, vol_normale * np.sqrt(T), moyenne_ou, ecart_ou, ou_actuel["theta"],
+                          strategies, x, fig_dir)
 
-    with open(os.path.join(DOSSIER, "results.md"), "w", encoding="utf-8") as fichier:
+    with open(os.path.join(opt.out, "results.md"), "w", encoding="utf-8") as fichier:
         fichier.write(res)
-    print("Résultats écrits dans results.md, graphiques dans figures/")
+    print(f"Résultats écrits dans {os.path.join(opt.out, 'results.md')}"
+          + ("" if opt.no_figures else f", graphiques dans {fig_dir}"))
 
 
 if __name__ == "__main__":

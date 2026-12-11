@@ -1,4 +1,4 @@
-"""Tests de l'étude du spread Brent-WTI : calibration OU, signal z-score, backtest, options et données"""
+"""Tests de l'étude du spread Brent-WTI : calibration OU, signal z-score, backtest, options, ligne de commande et données"""
 import warnings
 
 import numpy as np
@@ -255,6 +255,26 @@ def test_unknown_option_type_is_rejected(pricer, arguments):
     # une faute de frappe (« Call ») ne doit pas donner silencieusement le prix du put
     with pytest.raises(ValueError, match="'call' ou 'put'"):
         pricer(*arguments, "Call")
+
+
+# ============================================================================
+# LIGNE DE COMMANDE
+# ============================================================================
+
+def test_command_line_defaults_reproduce_the_published_study():
+    opt = bws.lire_options([])
+    assert (opt.start, opt.end, opt.window, opt.entry, opt.exit, opt.cost, opt.size) == (
+        bws.DEBUT, bws.FIN, bws.FENETRE, bws.SEUIL_ENTREE, bws.SEUIL_SORTIE, bws.COUT, bws.TAILLE)
+    assert opt.out == bws.DOSSIER and not opt.no_figures
+
+
+def test_command_line_run_writes_to_the_chosen_folder(tmp_path):
+    bws.main(["--start", "2023-06-01", "--window", "60", "--entry", "1.5", "--out", str(tmp_path), "--no-figures"])
+    resultats = (tmp_path / "results.md").read_text(encoding="utf-8")
+    assert "EIA daily spot prices, 2023-06-01 to 2026-02-11" in resultats
+    assert "Rule: 60-day z-score, enter at +/-1.5" in resultats
+    assert "20 Apr 2020" not in resultats                  # jour exclu hors de la période
+    assert not (tmp_path / "figures").exists()
 
 
 # ============================================================================

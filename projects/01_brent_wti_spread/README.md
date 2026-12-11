@@ -149,6 +149,12 @@ Outputs:
 * `figures/`: charts
 * [`results.md`](results.md): all tables at full precision
 
+Without options the script reproduces the published results. Dates, z-score rule, costs and size are options, and `--out` writes the results elsewhere (`--help` lists them all):
+
+```bash
+python projects/01_brent_wti_spread/brent_wti_spread.py --start 2023-06-01 --window 60 --entry 1.5 --out runs/since_midland
+```
+
 Tests cover the OU calibration on simulated data, the z-score entry and exit rules, the backtest accounting (costs, execution lag, drawdown), the option prices (put-call parity, Margrabe, Monte Carlo check of Kirk), the strategy break-evens and the alignment of the two price series:
 
 ```bash
