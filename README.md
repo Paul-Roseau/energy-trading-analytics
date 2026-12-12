@@ -7,7 +7,7 @@
 
 # Energy Trading Analytics
 
-**Python toolkit for energy market analysis: Brent-WTI spread trading, oil price risk models and physical storage economics**
+**Python toolkit for energy market analysis: Brent-WTI spread trading, oil price risk models, physical storage economics and options pricing**
 
 Built on public EIA data, no Bloomberg Terminal required.
 
@@ -15,7 +15,7 @@ Built on public EIA data, no Bloomberg Terminal required.
 
 ## Overview
 
-This repository groups **three projects on crude oil and refined products markets**. Each project is a standalone Python script that reads the EIA data and produces its charts and result tables.
+This repository groups **four projects on crude oil and refined products markets**. Each project is a standalone Python script that produces its charts and result tables, from the EIA data or from the inputs of an example case.
 
 The core idea is to:
 
@@ -26,6 +26,7 @@ The core idea is to:
 | [Brent-WTI Spread Trading](projects/01_brent_wti_spread) | Mean-reversion analysis of the Brent-WTI spread, z-score strategy backtest, options on the spread | ADF, Engle-Granger, Ornstein-Uhlenbeck, Bachelier, Kirk |
 | [Oil Price Risk Models](projects/02_oil_price_risk) | Monte Carlo price forecasts and one-day VaR backtesting on Brent | GBM, OU, EWMA, Historical & Filtered HS, Kupiec, Christoffersen |
 | [Storage Arbitrage Calculator](projects/03_storage_arbitrage) | Sell-now vs store decision for a hedged diesel cargo in contango | Cash-and-carry P&L, break-evens, decision map |
+| [Energy Options Pricing](projects/04_energy_options) | Black-76 pricing and greeks for Brent futures options, implied volatility, average price and barrier options | Black-76, Newton-Raphson, Monte Carlo, control variates, Broadie-Glasserman-Kou |
 
 ![Brent-WTI spread](projects/01_brent_wti_spread/figures/prices_and_spread.png)
 
@@ -40,6 +41,8 @@ The core idea is to:
 | Oil Price Risk | OU beats GBM on forecast error (RMSE **8.3 vs 12.1** USD/bbl over 2024) |
 | Oil Price Risk | **Filtered Historical Simulation** is the only VaR model passing both backtests at 99% |
 | Storage Arbitrage | 6.50 USD/t of contango does not pay for storage + 5% financing: storing wins only below **1.67%** |
+| Energy Options | Geometric control variate divides the Monte Carlo standard error of an APO by **51**, the precision of 2,628 times more paths |
+| Energy Options | Daily-monitored barrier: Broadie-Glasserman-Kou closed form at **10.03** vs 10.07 by Monte Carlo (continuous formula: 9.95) |
 
 ---
 
@@ -57,9 +60,14 @@ energy-trading-analytics/
 │   │   ├── oil_price_risk.py          # GBM vs OU Monte Carlo, VaR models and backtests
 │   │   ├── figures/
 │   │   └── results.md
-│   └── 03_storage_arbitrage/
-│       ├── storage_calculator.py      # Sell-now vs store P&L, break-evens, scenarios
-│       ├── example_case.json          # Inputs of the example case
+│   ├── 03_storage_arbitrage/
+│   │   ├── storage_calculator.py      # Sell-now vs store P&L, break-evens, scenarios
+│   │   ├── example_case.json          # Inputs of the example case
+│   │   ├── figures/
+│   │   └── results.md
+│   └── 04_energy_options/
+│       ├── energy_options.py          # Black-76, greeks, implied vol, APO and barrier pricing
+│       ├── original/                  # First versions of the pricers (June 2026)
 │       ├── figures/
 │       └── results.md
 ├── scripts/update_data.py             # Refresh the EIA data
@@ -85,6 +93,7 @@ pip install -r requirements.txt
 python projects/01_brent_wti_spread/brent_wti_spread.py
 python projects/02_oil_price_risk/oil_price_risk.py
 python projects/03_storage_arbitrage/storage_calculator.py
+python projects/04_energy_options/energy_options.py
 ```
 
 Each script writes its charts to `figures/` and its tables to `results.md`.
