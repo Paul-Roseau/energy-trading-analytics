@@ -40,6 +40,7 @@ COUT = 0.02            # coût en USD/bbl à chaque changement de position
 TAILLE = 1000          # barils de spread (1 lot par jambe)
 GRILLE_FENETRES = [20, 60, 126, 252]
 GRILLE_SEUILS = [1.5, 2.0, 2.5]
+GRILLE_COUTS = [0.0, 0.02, 0.05, 0.10]   # USD/bbl par changement de position
 
 # Options sur le spread
 JOURS_OPTION = 21      # un mois de bourse
@@ -234,6 +235,17 @@ def liste_trades(spread, position, pnl_brut, cout, taille):
     if trade is not None:                              # trade encore ouvert à la fin
         trades.append(trade)
     return trades
+
+
+def sensibilite_couts(spread, couts=GRILLE_COUTS, **regle):
+    """Sharpe et P&L annuel pour chaque coût de transaction, exécution à la clôture suivante et à la même clôture"""
+    lignes = {}
+    for cout in couts:
+        suivante = backtest(spread, decalage=1, cout=cout, **regle)[2]
+        meme = backtest(spread, decalage=0, cout=cout, **regle)[2]
+        lignes[cout] = {"sharpe_next": suivante["sharpe"], "pnl_next": suivante["annual_pnl_usd"],
+                        "sharpe_same": meme["sharpe"], "pnl_same": meme["annual_pnl_usd"]}
+    return pd.DataFrame.from_dict(lignes, orient="index")
 
 
 # ============================================================================
@@ -547,6 +559,16 @@ def main(arguments=None):
     res += "\n### Same grid, same-close execution\n\n"
     res += tableau(["Window"] + [str(e) for e in GRILLE_SEUILS],
                    [[w] + [f(grilles[0].loc[w, e]) for e in GRILLE_SEUILS] for w in GRILLE_FENETRES])
+
+    # Sensibilité aux coûts de transaction (même règle)
+    couts = sensibilite_couts(spread, fenetre=opt.window, seuil_entree=opt.entry, seuil_sortie=opt.exit,
+                              taille=opt.size)
+    res += "\n### Transaction cost sensitivity (cost in USD/bbl per position change)\n\n"
+    res += tableau(["Cost", "Sharpe, next close", "P&L per year, next close (USD)", "Sharpe, same close",
+                    "P&L per year, same close (USD)"],
+                   [[f(c), f(r["sharpe_next"]), f(r["pnl_next"], 0), f(r["sharpe_same"]), f(r["pnl_same"], 0)]
+                    for c, r in couts.iterrows()])
+    print(f"Sharpe à {couts.index[-1]:.2f} USD/bbl de coût : {couts['sharpe_next'].iloc[-1]:.2f} (clôture suivante)")
 
     # 5. Options sur le spread
     s0 = spread.iloc[-1]

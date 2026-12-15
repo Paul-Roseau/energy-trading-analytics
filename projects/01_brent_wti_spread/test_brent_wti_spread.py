@@ -133,6 +133,19 @@ def test_costs_are_charged_per_lot_traded():
         assert ecart[lots == nb_lots].to_numpy() == pytest.approx(cout_usd)
 
 
+def test_cost_sensitivity_matches_the_backtest_and_falls_with_costs():
+    spread = spread_synthetique()
+    grille = bws.sensibilite_couts(spread, couts=[0.0, 0.02, 0.10], fenetre=60)
+    suivante = bws.backtest(spread, fenetre=60, cout=0.02)[2]
+    meme = bws.backtest(spread, fenetre=60, cout=0.02, decalage=0)[2]
+    assert grille.loc[0.02, "sharpe_next"] == pytest.approx(suivante["sharpe"])
+    assert grille.loc[0.02, "pnl_next"] == pytest.approx(suivante["annual_pnl_usd"])
+    assert grille.loc[0.02, "sharpe_same"] == pytest.approx(meme["sharpe"])
+    assert grille.loc[0.02, "pnl_same"] == pytest.approx(meme["annual_pnl_usd"])
+    for colonne in ["pnl_next", "pnl_same", "sharpe_next", "sharpe_same"]:
+        assert (np.diff(grille[colonne].to_numpy()) < 0).all()
+
+
 @pytest.mark.parametrize("decalage, dernier_jour_inchange", [(1, 600), (0, 599)])
 def test_positions_ignore_future_prices(decalage, dernier_jour_inchange):
     # spread modifié à partir du jour 600 : à la clôture suivante, la position de ce jour a été

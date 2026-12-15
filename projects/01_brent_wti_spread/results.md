@@ -66,6 +66,15 @@ Rule: 252-day z-score, enter at +/-2.0, exit at 0.0, cost 0.02 USD/bbl per posit
 | 126 | 1.41 | 1.32 | 1.15 |
 | 252 | 1.07 | 1.01 | 0.81 |
 
+### Transaction cost sensitivity (cost in USD/bbl per position change)
+
+| Cost | Sharpe, next close | P&L per year, next close (USD) | Sharpe, same close | P&L per year, same close (USD) |
+|---|---|---|---|---|
+| 0.00 | 0.68 | 7,014 | 1.02 | 10,741 |
+| 0.02 | 0.66 | 6,895 | 1.01 | 10,622 |
+| 0.05 | 0.65 | 6,716 | 0.99 | 10,443 |
+| 0.10 | 0.62 | 6,418 | 0.97 | 10,145 |
+
 ## Options on the spread, 21 trading days to expiry
 
 Spread on 2026-02-11: 6.72 USD/bbl. Normal volatility (60-day realised): 10.21 USD/bbl/sqrt(yr). Brent vol 31.1%, WTI vol 27.6%, correlation 0.875. OU since 2023-06-01: half-life 4.1 days, theta 4.14; expected spread at expiry 4.21 (sd 1.46) versus a random-walk sd of 2.95, i.e. an OU-consistent normal vol of 5.06 instead of 10.21. All prices use today's spread as the forward. Discount rate 4% (assumed).

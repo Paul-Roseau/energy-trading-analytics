@@ -103,6 +103,7 @@ Engle-Granger: -3.90 (p = 0.010). The spread is stationary and the two legs are 
 
 * Execution timing drives a large part of the result: with a 20-day window, the Sharpe ratio is 1.70 at same-close execution but 0.26 at next close
 * Across the parameter grid, next-close Sharpe ratios range from 0.13 to 0.76
+* Transaction costs matter far less than execution timing: at 0.10 USD/bbl per position change, five times the base case, the next-close Sharpe ratio only falls from 0.66 to 0.62 (P&L per year from 6,895 to 6,418 USD), since the rule trades 27 times between January 2017 and February 2026
 
 ### Options on the Spread (21 trading days)
 
