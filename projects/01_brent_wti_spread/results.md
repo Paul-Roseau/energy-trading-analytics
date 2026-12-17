@@ -48,6 +48,8 @@ Rule: 252-day z-score, enter at +/-2.0, exit at 0.0, cost 0.02 USD/bbl per posit
 | Avg holding (days) | 33.6 | 33.6 |
 | Time in market | 0.40 | 0.40 |
 
+Sharpe ratio, 95% interval by circular block bootstrap (21-day blocks, 2,000 resamples): 0.27 to 1.06 at next close, 0.63 to 1.41 at same close. Daily P&L autocorrelation at one day (next close): -0.35.
+
 ### Sharpe ratio sensitivity, next-close execution (rows: window, columns: entry z)
 
 | Window | 1.5 | 2.0 | 2.5 |

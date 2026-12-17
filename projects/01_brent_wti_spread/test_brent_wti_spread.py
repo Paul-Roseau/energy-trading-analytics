@@ -133,6 +133,20 @@ def test_costs_are_charged_per_lot_traded():
         assert ecart[lots == nb_lots].to_numpy() == pytest.approx(cout_usd)
 
 
+def test_sharpe_interval_contains_zero_for_white_noise():
+    bruit = np.random.default_rng(5).normal(0.0, 1.0, 2_000)
+    bas, haut = bws.intervalle_sharpe(bruit)
+    assert bas < 0 < haut
+
+
+def test_sharpe_interval_is_reproducible_and_brackets_the_estimate():
+    pnl = np.random.default_rng(8).normal(0.1, 1.0, 2_000)     # Sharpe annualisé d'environ 1,6
+    estimation = pnl.mean() / pnl.std(ddof=1) * np.sqrt(252)
+    intervalle = bws.intervalle_sharpe(pnl)
+    assert intervalle == bws.intervalle_sharpe(pnl)
+    assert 0 < intervalle[0] < estimation < intervalle[1]
+
+
 def test_cost_sensitivity_matches_the_backtest_and_falls_with_costs():
     spread = spread_synthetique()
     grille = bws.sensibilite_couts(spread, couts=[0.0, 0.02, 0.10], fenetre=60)

@@ -41,6 +41,9 @@ TAILLE = 1000          # barils de spread (1 lot par jambe)
 GRILLE_FENETRES = [20, 60, 126, 252]
 GRILLE_SEUILS = [1.5, 2.0, 2.5]
 GRILLE_COUTS = [0.0, 0.02, 0.05, 0.10]   # USD/bbl par changement de position
+BLOC_BOOTSTRAP = 21    # jours par bloc pour l'intervalle de confiance du Sharpe
+TIRAGES_BOOTSTRAP = 2000
+GRAINE_BOOTSTRAP = 2026
 
 # Options sur le spread
 JOURS_OPTION = 21      # un mois de bourse
@@ -235,6 +238,21 @@ def liste_trades(spread, position, pnl_brut, cout, taille):
     if trade is not None:                              # trade encore ouvert à la fin
         trades.append(trade)
     return trades
+
+
+def intervalle_sharpe(pnl, niveau=0.95, bloc=BLOC_BOOTSTRAP, tirages=TIRAGES_BOOTSTRAP, graine=GRAINE_BOOTSTRAP):
+    """Intervalle de confiance du Sharpe annualisé par bootstrap circulaire par blocs (Politis et Romano, 1992).
+    Les blocs gardent l'autocorrélation du P&L quotidien, forte quand une position dure plusieurs semaines."""
+    x = np.asarray(pnl, dtype=float)
+    n = len(x)
+    rng = np.random.default_rng(graine)
+    debuts = rng.integers(0, n, size=(tirages, -(-n // bloc)))
+    indices = ((debuts[:, :, None] + np.arange(bloc)) % n).reshape(tirages, -1)[:, :n]
+    tirage = x[indices]
+    ecart = tirage.std(axis=1, ddof=1)
+    sharpes = np.where(ecart > 0, tirage.mean(axis=1) / np.where(ecart > 0, ecart, 1.0), np.nan) * np.sqrt(252)
+    alpha = (1 - niveau) / 2
+    return tuple(np.nanquantile(sharpes, [alpha, 1 - alpha]))
 
 
 def sensibilite_couts(spread, couts=GRILLE_COUTS, **regle):
@@ -543,6 +561,15 @@ def main(arguments=None):
     res += tableau(["Metric", "Next-close execution", "Same-close execution"],
                    [[nom, f(resume[k], nd), f(resume_mc[k], nd)] for k, nom, nd in indicateurs])
     print(f"Sharpe : {resume['sharpe']:.2f} (clôture suivante) / {resume_mc['sharpe']:.2f} (même clôture)")
+    debut_z = jours["z"].first_valid_index()
+    pnl_quotidien = jours["pnl"].loc[debut_z:]
+    ic = intervalle_sharpe(pnl_quotidien)
+    ic_mc = intervalle_sharpe(jours_mc["pnl"].loc[debut_z:])
+    res += f"\nSharpe ratio, 95% interval by circular block bootstrap ({BLOC_BOOTSTRAP}-day blocks, " \
+           f"{TIRAGES_BOOTSTRAP:,} resamples): {f(ic[0])} to {f(ic[1])} at next close, " \
+           f"{f(ic_mc[0])} to {f(ic_mc[1])} at same close. Daily P&L autocorrelation at one day " \
+           f"(next close): {f(pnl_quotidien.autocorr(1))}.\n"
+    print(f"Intervalle à 95 % du Sharpe (clôture suivante) : {ic[0]:.2f} à {ic[1]:.2f}")
 
     # Sensibilité du Sharpe à la fenêtre et au seuil d'entrée
     grilles = {}

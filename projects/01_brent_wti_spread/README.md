@@ -133,7 +133,7 @@ Inputs on 11 February 2026: spread 6.72 USD/bbl, normal volatility 10.21 USD/bbl
 ## Limitations & Considerations
 
 * Spot assessments, not the futures actually traded; no roll or margin financing in the backtest
-* 27 trades over nine years: a Sharpe ratio of 0.66 has a standard error of about 0.37 (Lo, 2002) and is not significant at 5%
+* 27 trades over nine years. With independent daily returns, a Sharpe ratio of 0.66 has a standard error of about 0.37 (Lo, 2002) and is not significant at 5%. Daily P&L is however negatively autocorrelated (-0.35 at one day, like the daily spread changes): a circular block bootstrap that keeps this dependence (21-day blocks, 2,000 resamples) gives a narrower 95% interval of 0.27 to 1.06
 * OU parameters estimated on the same data the strategy trades (only the z-score is rolling)
 * Single-factor model: regime breaks such as 2020 and 2022 dominate the risk
 
