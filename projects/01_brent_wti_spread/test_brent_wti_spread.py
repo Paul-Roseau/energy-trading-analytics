@@ -47,6 +47,27 @@ def test_ou_calibration_recovers_known_parameters():
     assert ou["half_life"] == pytest.approx(np.log(2) / ou["kappa"])
 
 
+def test_rolling_half_life_recovers_a_known_ou():
+    dates = pd.bdate_range("2010-01-01", periods=3_000)
+    x = pd.Series(simuler_ou(kappa=0.1, theta=5.0, sigma=0.3, nb_pas=3_000, graine=3), index=dates)
+    demi_vies = bws.demi_vie_glissante(x, fenetre=500, pas=100)
+    assert len(demi_vies) == (3_000 - 500) // 100 + 1
+    assert demi_vies.index[0] == dates[499] and demi_vies["start"].iloc[0] == dates[0]
+    assert demi_vies.index[-1] == dates[-1]
+    assert demi_vies["half_life"].median() == pytest.approx(np.log(2) / 0.1, rel=0.2)
+    assert bws.demi_vie_glissante(x.iloc[:400], fenetre=500, pas=100).empty
+
+
+def test_rolling_half_life_is_missing_without_mean_reversion():
+    # 400 jours d'OU puis 400 jours de croissance explosive (pente AR(1) de 1,01) ; fenêtres sans chevauchement
+    ou = simuler_ou(kappa=0.1, theta=5.0, sigma=0.3, nb_pas=400, graine=4)
+    explosif = 5.0 * 1.01 ** np.arange(1, 401)
+    x = pd.Series(np.concatenate([ou, explosif]), index=pd.bdate_range("2010-01-01", periods=800))
+    demi_vies = bws.demi_vie_glissante(x, fenetre=200, pas=200)["half_life"]
+    assert demi_vies.iloc[:2].notna().all()
+    assert demi_vies.iloc[2:].isna().all()
+
+
 def test_ou_moments_at_zero_horizon():
     ou = {"kappa": 0.1, "theta": 4.0, "sigma": 0.5}
     moyenne, ecart = bws.moments_ou(ou, x0=7.0, horizon=0.0)

@@ -44,6 +44,8 @@ GRILLE_COUTS = [0.0, 0.02, 0.05, 0.10]   # USD/bbl par changement de position
 BLOC_BOOTSTRAP = 21    # jours par bloc pour l'intervalle de confiance du Sharpe
 TIRAGES_BOOTSTRAP = 2000
 GRAINE_BOOTSTRAP = 2026
+FENETRE_DEMI_VIE = 252  # fenêtre glissante de la demi-vie OU (jours)
+PAS_DEMI_VIE = 21        # une estimation par mois de bourse
 
 # Options sur le spread
 JOURS_OPTION = 21      # un mois de bourse
@@ -137,6 +139,22 @@ def calibrer_ou(x, dt=1.0):
     theta = a / (1 - b)
     sigma = residus.std(ddof=2) * np.sqrt(2 * kappa / (1 - b ** 2))
     return {"kappa": kappa, "theta": theta, "sigma": sigma, "half_life": np.log(2) / kappa}
+
+
+def demi_vie_glissante(spread, fenetre=FENETRE_DEMI_VIE, pas=PAS_DEMI_VIE):
+    """Demi-vie OU sur des fenêtres glissantes, datées à leur dernier jour ; NaN si la fenêtre ne revient pas
+    à la moyenne (pente AR(1) hors de ]0, 1[)"""
+    lignes = {}
+    for fin in range(fenetre, len(spread) + 1, pas):
+        morceau = spread.iloc[fin - fenetre:fin]
+        try:
+            demi_vie = calibrer_ou(morceau)["half_life"]
+        except ValueError:
+            demi_vie = np.nan
+        lignes[morceau.index[-1]] = {"start": morceau.index[0], "half_life": demi_vie}
+    if not lignes:                                  # échantillon plus court qu'une fenêtre
+        return pd.DataFrame(columns=["start", "half_life"], index=pd.DatetimeIndex([]))
+    return pd.DataFrame.from_dict(lignes, orient="index")
 
 
 def moments_ou(ou, x0, horizon):
@@ -381,6 +399,23 @@ def graphique_prix(prix, spread, dossier=FIG_DIR):
     plt.close(fig)
 
 
+def graphique_demi_vie(demi_vies, dossier=FIG_DIR):
+    fig, ax = plt.subplots(figsize=(10, 3.6))
+    serie = demi_vies["half_life"]
+    ax.plot(serie.index, serie, color=BLEU, lw=1.4)
+    ax.axvline(pd.Timestamp(DATE_MIDLAND), color=GRIS, lw=0.8)
+    ax.annotate("June 2023: WTI Midland joins\nthe Dated Brent basket", (pd.Timestamp(DATE_MIDLAND), serie.max()),
+                xytext=(6, 0), textcoords="offset points", ha="left", va="top", fontsize=8, color=ENCRE_2)
+    ax.set_ylim(0, None)
+    ax.set_title(f"OU half-life of the spread on a {FENETRE_DEMI_VIE}-day rolling window, days")
+    etiquette(ax, serie.index[-1], serie.iloc[-1], f"{serie.iloc[-1]:.1f} d")
+    axe_dates(ax)
+    source(ax, f"One estimate every {PAS_DEMI_VIE} trading days, dated at the end of its window. "
+               "Source: U.S. EIA daily spot prices.")
+    fig.savefig(os.path.join(dossier, "rolling_half_life.png"), bbox_inches="tight", pad_inches=0.2)
+    plt.close(fig)
+
+
 def graphique_backtest(jours, jours_meme_cloture, sharpe, sharpe_meme_cloture, dossier=FIG_DIR):
     d = jours.dropna(subset=["z"])
     fig, (haut, bas) = plt.subplots(2, 1, figsize=(10, 6.4), sharex=True,
@@ -547,6 +582,21 @@ def main(arguments=None):
                     "sigma /sqrt(day)"], lignes)
     print(f"Demi-vie OU : {ou['half_life']:.1f} jours (échantillon complet)")
 
+    # Demi-vie glissante : retour à la moyenne autour d'un niveau local
+    demi_vies = demi_vie_glissante(spread)
+    periodes = [("Full sample", spread.index[0], spread.index[-1])] + \
+               [(nom, pd.Timestamp(a), pd.Timestamp(b)) for nom, (a, b) in REGIMES.items()]
+    lignes = []
+    for nom, a, b in periodes:
+        dedans = demi_vies.loc[(demi_vies["start"] >= a) & (demi_vies.index <= b), "half_life"]
+        if len(dedans):
+            lignes.append([nom, len(dedans), int(dedans.isna().sum()), f(dedans.median(), 1),
+                           f(dedans.min(), 1), f(dedans.max(), 1)])
+    if lignes:
+        res += f"\n### Rolling half-life ({FENETRE_DEMI_VIE}-day windows every {PAS_DEMI_VIE} days, " \
+               "windows inside each period)\n\n"
+        res += tableau(["Period", "Windows", "Without mean reversion", "Median (days)", "Min", "Max"], lignes)
+
     # 4. Backtest : exécution à la clôture suivante vs à la clôture du signal
     regle = dict(fenetre=opt.window, seuil_entree=opt.entry, seuil_sortie=opt.exit, cout=opt.cost, taille=opt.size)
     jours, trades, resume = backtest(spread, **regle)
@@ -658,6 +708,8 @@ def main(arguments=None):
     if not opt.no_figures:
         os.makedirs(fig_dir, exist_ok=True)
         graphique_prix(prix, spread, fig_dir)
+        if len(demi_vies):                      # au moins une fenêtre complète
+            graphique_demi_vie(demi_vies, fig_dir)
         graphique_backtest(jours, jours_mc, resume["sharpe"], resume_mc["sharpe"], fig_dir)
         graphique_sensibilite(grilles, fig_dir)
         graphique_options(s0, vol_normale * np.sqrt(T), moyenne_ou, ecart_ou, ou_actuel["theta"],

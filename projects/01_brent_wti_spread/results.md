@@ -34,6 +34,15 @@ Engle-Granger (log Brent on log WTI): stat -3.90, p-value 0.0099.
 | 2020 - May 2023 | 839 | 3.82 | 2.55 | 0.0887 | 7.8 | 3.79 | 1.073 |
 | Jun 2023 - Feb 2026 | 661 | 4.12 | 1.45 | 0.1711 | 4.1 | 4.14 | 0.855 |
 
+### Rolling half-life (252-day windows every 21 days, windows inside each period)
+
+| Period | Windows | Without mean reversion | Median (days) | Min | Max |
+|---|---|---|---|---|---|
+| Full sample | 107 | 0 | 4.9 | 1.6 | 13.5 |
+| 2016 - 2019 | 36 | 0 | 5.6 | 2.3 | 13.5 |
+| 2020 - May 2023 | 28 | 0 | 5.3 | 2.3 | 10.3 |
+| Jun 2023 - Feb 2026 | 19 | 0 | 3.3 | 2.2 | 5.3 |
+
 ## Z-score backtest (1,000 bbl of spread)
 
 Rule: 252-day z-score, enter at +/-2.0, exit at 0.0, cost 0.02 USD/bbl per position change.

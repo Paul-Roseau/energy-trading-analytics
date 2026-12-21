@@ -46,6 +46,7 @@ The project provides:
 * Calibrated through the exact AR(1) discretisation: `κ = −ln(b)`, `θ = a / (1 − b)`
 * Half-life: `ln(2) / κ`
 * Estimated on the full sample and on three regimes
+* Rolling half-life: 252-day windows, one estimate every 21 trading days
 
 ### 3. Z-Score Strategy
 
@@ -85,6 +86,10 @@ Engle-Granger: -3.90 (p = 0.010). The spread is stationary and the two legs are 
 | June 2023 - Feb 2026 | 661 | 4.12 | 1.45 | 4.1 | 4.14 |
 
 > Since June 2023, when Platts started reflecting WTI Midland cargoes in Dated Brent, the spread reverts about 4 times faster than in 2016-2019 and its standard deviation fell from 3.39 to 1.45 USD/bbl.
+
+On 252-day rolling windows, which measure reversion around a local level, half-lives are shorter: a median of 5.6 days for windows inside 2016-2019 and 3.3 days for windows inside June 2023 - February 2026. Reversion has become faster since 2023, but by a factor of about 1.7: the regime estimates overstate the change, because the 2016-2019 half-life also absorbs slow moves of the mean level.
+
+![Rolling OU half-life](figures/rolling_half_life.png)
 
 ### Backtest Performance
 
